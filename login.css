@@ -57,3 +57,9 @@ iframe{flex:1;min-height:0;border:0;width:100%}
 }
 @media(max-width:350px){.auth{padding:0 10px}.sign{margin-bottom:-19px}.form-caption{margin-bottom:10px}form{padding:31px 15px 19px}}
 @media(prefers-reduced-motion:no-preference){.enter{transition:background .15s,box-shadow .15s}}
+
+.remember{display:flex;align-items:center;gap:8px;margin:11px 0 2px;color:#79515b;font-size:13px;cursor:pointer;line-height:1.4}
+.remember input{appearance:auto;accent-color:#956274;color-scheme:light;flex:none;width:16px;height:16px;padding:0;margin:0;cursor:pointer}
+.remember input:focus-visible{outline:2px solid #9e6375;outline-offset:2px}
+.forget{display:block;margin:9px auto 0;padding:3px 5px;background:none;border:0;color:#85515e;font-size:12px;text-decoration:underline;text-underline-offset:3px}
+.forget:focus-visible{outline:2px solid #9e6375;outline-offset:2px}
