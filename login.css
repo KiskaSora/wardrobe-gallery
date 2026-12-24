@@ -63,3 +63,42 @@ iframe{flex:1;min-height:0;border:0;width:100%}
 .remember input:focus-visible{outline:2px solid #9e6375;outline-offset:2px}
 .forget{display:block;margin:9px auto 0;padding:3px 5px;background:none;border:0;color:#85515e;font-size:12px;text-decoration:underline;text-underline-offset:3px}
 .forget:focus-visible{outline:2px solid #9e6375;outline-offset:2px}
+
+/* Balanced illustrated composition: one central axis on every screen. */
+#login{padding:22px 18px 24px;overflow-x:clip;overflow-y:visible}
+.scene{
+ display:flex;flex-direction:column;align-items:center;justify-content:center;
+ width:min(410px,100%);gap:0;padding:0;
+}
+.auth{flex:0 0 auto;width:100%;padding:0 18px}
+.sign{
+ width:calc(100% + 20px);margin:0 -10px -42px;
+ position:relative;z-index:3;
+}
+.signtext{top:70%;left:23%;right:15%}
+.signtext h1{font-size:clamp(16px,6.2cqw,27px)}
+form{padding:52px 22px 28px}
+.couple{
+ display:block;position:relative;align-self:center;
+ width:76%;max-width:300px;height:auto;
+ margin:-20px auto 0;z-index:4;
+ filter:drop-shadow(0 6px 5px #1a11144f);
+}
+@media(max-width:650px){
+ .scene{width:min(370px,100%)}
+ .auth{padding:0 17px}
+ .sign{margin-bottom:-39px}
+ form{padding:49px 19px 27px}
+ .couple{width:74%;max-width:270px;margin:-18px auto 0}
+}
+@media(max-width:350px){
+ .auth{padding:0 10px}
+ .sign{margin-bottom:-32px}
+ form{padding:42px 15px 25px}
+ .couple{width:73%;margin-top:-15px}
+}
+@media(min-width:651px) and (max-height:760px){
+ .scene{width:min(360px,100%)}
+ .couple{width:70%;max-width:245px}
+}
+.sign.noart{margin:0 0 8px;width:100%;min-height:76px}
