@@ -38,7 +38,19 @@ async function signIn(t,keep,automatic=false){
 $('form').addEventListener('submit',e=>{e.preventDefault();void signIn($('token').value.trim(),$('remember').checked)});
 $('forget').onclick=()=>{if(forgetKey()){$('token').value='';$('remember').checked=false;status('Сохранённый ключ удалён.');syncRemember();}else status('Не удалось удалить ключ. Очисти данные сайта в браузере.')};
 function showLogin(){endSession();$('app').src='about:blank';$('workspace').hidden=true;$('login').hidden=false;$('token').value='';$('remember').checked=false;syncRemember();$('token').focus()}
-$('logout').onclick=()=>{if(!confirm('Сохрани изменения на GitHub перед выходом. Выйти и удалить сохранённый ключ с этого устройства?'))return;const forgotten=forgetKey();showLogin();status(forgotten?'Ты вышла из гардероба. Ключ удалён.':'Не удалось удалить сохранённый ключ. Очисти данные сайта в браузере.')};
+function logout(){if(!confirm('Сохрани изменения на GitHub перед выходом. Выйти и удалить сохранённый ключ с этого устройства?'))return;const forgotten=forgetKey();showLogin();status(forgotten?'Ты вышла из гардероба. Ключ удалён.':'Не удалось удалить сохранённый ключ. Очисти данные сайта в браузере.')}
+function installLogout(){
+ if(!sid||$('workspace').hidden)return;
+ let doc;try{doc=$('app').contentDocument}catch{return}
+ if(!doc||doc.getElementById('kiss-logout'))return;
+ const settings=doc.getElementById('dGh');if(!settings)return;
+ const target=settings.querySelector('.wd-settings-content')||settings;
+ const section=doc.createElement('section');section.className='wd-settings-section';
+ const heading=doc.createElement('h3');heading.textContent='Личный доступ';
+ const button=doc.createElement('button');button.id='kiss-logout';button.type='button';button.className='ghost';button.textContent='Выйти и забыть ключ';button.addEventListener('click',logout);
+ section.append(heading,button);target.append(section);
+}
+$('app').addEventListener('load',installLogout);
 window.addEventListener('storage',e=>{if(e.key===REMEMBER&&e.newValue===null){if(!$('workspace').hidden)showLogin();else{$('token').value='';$('remember').checked=false;syncRemember()}}});
 window.addEventListener('pagehide',endSession);
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
