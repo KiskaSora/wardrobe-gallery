@@ -13,14 +13,14 @@ $('nielle').addEventListener('error',()=>{$('nielle').hidden=true;$('nielle').pa
 document.querySelector('.couple').addEventListener('error',e=>e.currentTarget.hidden=true);
 $('reveal').onclick=()=>{const field=$('token');field.type=field.type==='password'?'text':'password';$('reveal').setAttribute('aria-label',field.type==='password'?'Показать ключ':'Скрыть ключ')};
 async function check(t){
- const r=await fetch('https://api.github.com/repos/'+REPO+'/contents/wardrobe.json',{headers:authHeaders(t),cache:'no-store',referrerPolicy:'no-referrer'});
+ const r=await fetch('https://api.github.com/repos/'+REPO+'/contents/wardrobe.json',{headers:{...authHeaders(t),Accept:'application/vnd.github.object+json'},cache:'no-store',referrerPolicy:'no-referrer'});
  if(!r.ok){const e=Error(r.status===401?'Ключ недействителен или истёк. Введи новый.':r.status===403||r.status===404?'Нет доступа. Проверь ключ и права Contents для wardrobeKiss.':'GitHub HTTP '+r.status);e.httpStatus=r.status;throw e}
- const d=await r.json();if(!Array.isArray(d.items)||!Array.isArray(d.chars))throw Error('Некорректный каталог')
+ const d=await r.json();if(d.type!=='file'||!d.sha||d.name!=='wardrobe.json')throw Error('Каталог не найден')
 }
 async function register(){if(!navigator.serviceWorker)throw Error('Для входа нужен современный браузер и HTTPS.');await navigator.serviceWorker.register(new URL('sw.js',root),{scope:root.pathname});const ready=await navigator.serviceWorker.ready;return ready.active}
 function endSession(){if(sid)worker?.postMessage({type:'kiss-end',sid});token='';sid='';try{sessionStorage.removeItem(CONFIG)}catch{}}
 async function open(t,keep){
- await check(t);worker=await register();sid=crypto.randomUUID();token=t;
+ const [,readyWorker]=await Promise.all([check(t),register()]);worker=readyWorker;sid=crypto.randomUUID();token=t;
  sessionStorage.setItem(CONFIG,JSON.stringify({u:'KiskaSora',r:'wardrobeKiss',t}));
  const mc=new MessageChannel();await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>{mc.port1.close();reject(Error('Не удалось открыть защищённый сеанс'))},8000);mc.port1.onmessage=e=>{clearTimeout(timeout);mc.port1.close();e.data?.ok?resolve():reject(Error('Ошибка сеанса'))};worker.postMessage({type:'kiss-start',sid,token:t},[mc.port2])});
  if(keep&&!rememberKey(t))alert('Вход выполнен, но браузер не разрешил сохранить ключ. В следующий раз его придётся ввести заново.');
