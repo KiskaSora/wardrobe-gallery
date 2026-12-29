@@ -93,17 +93,13 @@ async function read(file,code){
   return rows;
  }catch{throw Error('Код не подходит или файл повреждён. Проверь, что они из одной подборки.')}
 }
-function gallery(rows,owner=false){
+function gallery(rows){
  const grid=get('cards'), search=get('searchOutfits');
  const entries=rows.map((row,i)=>{
   const card=document.createElement('article'),img=new Image(),p=document.createElement('p');
-  img.alt='Наряд '+(i+1);img.loading='lazy';img.src=owner?row.preview:localUrl(row.photo);
+  img.alt='Наряд '+(i+1);img.loading='lazy';img.src=localUrl(row.photo);
   p.textContent=row.desc||'Без описания';
-  if(owner){
-   const label=document.createElement('label'),box=document.createElement('input');
-   box.type='checkbox';box.onchange=()=>{row.selected=box.checked;refresh()};
-   label.append(img,box,'Включить в файл');card.append(label,p);row.box=box;
-  }else{
+  {
    img.tabIndex=0;img.setAttribute('role','button');img.title='Увеличить';
    img.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();img.click()}};
    img.onclick=()=>{
@@ -118,27 +114,26 @@ function gallery(rows,owner=false){
   const q=search.value.trim().toLowerCase();let count=0;
   entries.forEach((card,i)=>{card.hidden=!rows[i].desc.toLowerCase().includes(q);if(!card.hidden)count++});
   get('count').textContent='Найдено '+count+' из '+rows.length;
-  if(owner){
-   const n=rows.filter(r=>r.selected).length;
-   get('choose').textContent=q?'Выбрать найденные':'Выбрать все';
-   get('saveInvite').disabled=!n;get('info').textContent='Выбрано нарядов — '+n;
-  }
+
  }
  search.oninput=()=>{refresh();grid.scrollTop=0};
- if(owner)for(const id of ['choose','reset'])get(id).onclick=()=>{
-  rows.forEach((r,i)=>{if(id==='reset'||!entries[i].hidden)r.box.checked=r.selected=id==='choose'});refresh();
- };
+
  refresh();
 }
 const bar='<div class="bar"><input type="search" id="searchOutfits" aria-label="Поиск по описанию" placeholder="Поиск по описанию"><span id="count"></span>';
-function guest(){
- const signal=screen('Гостевой вход','<div class="center"><p>Открой подборку на этом устройстве. Файл и код остаются в браузере.</p><label>Файл от хозяйки гардероба<input type="file" id="package" accept=".kiss,application/octet-stream"></label><label>Код приглашения<input id="pass" type="password" autocomplete="off" placeholder="6 групп по 4 символа"></label><button id="view" class="primary">Посмотреть наряды</button><output id="info"></output></div>');
+function guest(embedded){
+ const signal=screen('Гостевой вход','<div class="center">'+(embedded?'':'<label>Файл гардероба<input type="file" id="package" accept=".kiss,.html,application/octet-stream"></label>')+'<label>Код приглашения<input id="pass" type="password" autocomplete="off" placeholder="6 групп по 4 символа"></label><button id="view" class="primary">Посмотреть наряды</button><output id="info"></output></div>');
  get('pass').onkeydown=e=>{if(e.key==='Enter')get('view').click()};
  get('view').onclick=async()=>{
-  const file=get('package').files[0];
-  if(!file){get('info').textContent='Сначала выбери файл .kiss.';return}
+  let file=embedded||get('package').files[0];
+  if(!file){get('info').textContent='Сначала выбери файл гардероба.';return}
   get('view').disabled=true;get('info').textContent='Открываем подборку…';
   try{
+   if(!embedded&&file.name.endsWith('.html')&&file.size<limit*1.5){
+    const payload=(await file.text()).split('<!--KISS-->')[1];
+    if(!payload)throw Error('Выбери файл гардероба.');
+    file=unpack(payload);
+   }
    const rows=await read(file,get('pass').value);if(signal.aborted)return;
    screen('Гостевая подборка',bar+'</div><section class="grid reading" id="cards"></section>');
    gallery(rows);
@@ -164,40 +159,73 @@ async function photoCopy(src,signal,budget){
   throw Error('Фото слишком большое');
  }finally{bitmap.close();canvas.width=0}
 }
+function unpack(value){
+ const chunks=[];
+ for(let i=0;i<value.length;i+=65536)chunks.push(Uint8Array.from(atob(value.slice(i,i+65536)),c=>c.charCodeAt(0)));
+ return new Blob(chunks);
+}
+function offline(){
+ const panel=document.querySelector('dialog');
+ const get=id=>panel.querySelector('#'+id);
+ let urls=[],job,zoom;
+ const localUrl=blob=>{const url=URL.createObjectURL(blob);urls.push(url);return url};
+ const bar='<div class="bar"><input type="search" id="searchOutfits" placeholder="Поиск по описанию"><span id="count"></span>';
+ panel.oncancel=e=>{if(zoom){e.preventDefault();zoom.remove();zoom=null}};
+ panel.onclose=()=>location.reload();
+ const encoded=document.getElementById('album').textContent.split('<!--KISS-->')[1];
+ guest(unpack(encoded));
+}
+async function standalone(file){
+ const parts=['<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; style-src &apos;unsafe-inline&apos;; script-src &apos;unsafe-inline&apos;; img-src blob:"><title>Гардероб</title><style>*{box-sizing:border-box}body{background:#39282f;font:16px Georgia}button{cursor:pointer}input{width:100%;font-size:16px}[hidden]{display:none!important}',css.textContent,'</style></head><body><dialog id="invite" aria-labelledby="inviteTitle"></dialog><script type="application/octet-stream" id="album"><!--KISS-->'];
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ for(let i=0;i<bytes.length;i+=24576)parts.push(btoa(String.fromCharCode(...bytes.subarray(i,i+24576))));
+ parts.push('<!--KISS--></script><script>const limit='+limit+';const encode=s=>new TextEncoder().encode(s);(',
+ offline.toString().replace('(){',()=>'(){\n'+[clear,screen,key,read,gallery,guest,unpack].join('\n')+'\n'),
+ ')();</script></body></html>');
+ return new Blob(parts,{type:'text/html'});
+}
 function ready(file,code){
- screen('Подборка готова','<div class="center"><a id="download" download="wardrobe.kiss" class="primary">Скачать файл .kiss</a><label>Код приглашения<input readonly id="code"></label><button id="copy">Скопировать код</button><label>Ссылка для гостя<input readonly id="link"></label><button id="copyLink">Скопировать ссылку</button><p>Сохрани код до закрытия окна. Отправь файл и ссылку гостю, а код передай отдельно. Гость сможет сохранить копии. Отозвать уже выданный файл нельзя.</p></div>');
- get('download').href=localUrl(file);get('code').value=code;get('link').value=new URL('?guest',location.href).href;
- for(const [id,field] of [['copy','code'],['copyLink','link']]){
-  const input=get(field),button=get(id);
-  input.onclick=()=>input.select();
-  button.onclick=async()=>{
-   try{await navigator.clipboard.writeText(input.value);button.textContent='Скопировано'}
-   catch{input.select();button.textContent='Скопируй выделенный текст'}
-  };
- }
+ screen('Гардероб готов','<div class="center"><p>Отправь гостю файл wardrobe.html из загрузок. Гость откроет его в браузере и вставит код.</p><label>Код для гостя<input readonly id="code"></label><button class="primary" id="copy">Скопировать код</button><a id="download" download="wardrobe.html">Скачать ещё раз</a><p>Передай код отдельно. После закрытия окна он не сохранится.</p></div>');
+ const input=get('code'),button=get('copy');
+ input.value=code;input.onclick=()=>input.select();
+ button.onclick=async()=>{
+  try{await navigator.clipboard.writeText(code);button.textContent='Скопировано'}
+  catch{input.select();button.textContent='Скопируй выделенный код'}
+ };
+ get('download').href=localUrl(file);get('download').click();
+}
+function currentItems(frame){
+ const doc=frame.contentDocument,script=doc.createElement('script');
+ script.textContent="if(typeof S!=='undefined'&&Array.isArray(S.items))document.currentScript.rows=S.items.map(({img,desc})=>({img,desc}))";
+ doc.head.append(script);script.remove();
+ return script.rows;
 }
 async function owner(frame){
- const signal=screen('Подборка для гостя','<div class="center">Загружаем сохранённые наряды…</div>');
+ const signal=screen('Подборка для гостя','<div class="center">Собираем все наряды…</div>');
  const base=new URL('./',frame.src);
  const safe=(s,dir)=>typeof s==='string'&&s.startsWith(dir+'/')&&/^[\w. ()/-]+\.(png|jpe?g|webp|gif|avif)$/i.test(s)&&!s.includes('..');
  try{
-  const res=await fetch(new URL('wardrobe.json?r='+Date.now(),base),{signal});
-  if(!res.ok)throw Error();
-  const data=await res.json();if(signal.aborted)return;
+  let items=currentItems(frame);
+  if(!items?.length){
+   const res=await fetch(new URL('wardrobe.json',base),{signal});
+   if(!res.ok)throw Error();
+   items=(await res.json()).items;
+  }
+  if(signal.aborted)return;
   const thumbs=frame.contentWindow.WardrobeThumbs||{};
-  const rows=data.items.filter(i=>safe(i.img,'images')).map(i=>{
+  const rows=items.filter(i=>safe(i.img,'images')||/^data:image\/(jpeg|jpg|webp|png|gif|avif);base64,/i.test(i.img)).map(i=>{
    const preview=thumbs[i.img];
    return {desc:String(i.desc||''),src:new URL(i.img,base).href,preview:new URL(safe(preview,'thumbs')?preview:i.img,base).href};
   });
-  if(!rows.length)throw Error();
-  const active=screen('Подборка для гостя','<p class="note">Из сохранённого на GitHub попадут только выбранные фото и полные описания. Для больших подборок включи «Быстро» — фото будут меньше.</p>'+bar+'<button id="choose">Выбрать все</button><button id="reset">Снять всё</button></div><section class="grid" id="cards"></section><footer><label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="quick" style="width:17px;height:17px;accent-color:#834d60" checked>Быстро · превью</label><output id="info"></output><button id="saveInvite" class="primary">Создать файл и код</button></footer>');
-  get('quick').checked=rows.length>=100;
-  gallery(rows,true);
-  get('saveInvite').onclick=async()=>{
-   const chosen=rows.filter(r=>r.selected),out=[],info=get('info');
-   const controls=panel.querySelectorAll('.bar, .grid, #saveInvite, #quick');
-   controls.forEach(el=>el.inert=true);
-   const fast=get('quick').checked;
+  if(!rows.length||rows.length!==items.length){
+   panel.querySelector('.center').textContent='В гардеробе есть недоступные фото. Проверь наряды перед отправкой.';return;
+  }
+  const active=screen('Готовим гардероб','<div class="center"><output id="info"></output><progress style="width:100%;accent-color:#834d60" id="meter"></progress><p>Только фото и описания. Файл скачается автоматически.</p><button hidden id="retry">Продолжить</button></div>');
+  const chosen=rows,info=get('info'),meter=get('meter'),retry=get('retry');
+  meter.max=rows.length;
+  async function build(){
+   retry.hidden=true;
+   const out=[];
    const metaSize=encode(JSON.stringify(chosen.map(r=>[r.desc,limit]))).length;
    const budget=Math.floor((limit-metaSize-36)/chosen.length);
    let next=0,done=0,failed=0;
@@ -205,12 +233,12 @@ async function owner(frame){
    function progress(){
     const elapsed=(performance.now()-start)/1000;
     const left=done>=5?Math.ceil(elapsed*(chosen.length-done)/done):0;
-    info.textContent='Готово '+done+' из '+chosen.length+(left?' · ещё ≈ '+(left>=60?Math.ceil(left/60)+' мин':left+' с'):'');
+    meter.value=done;info.textContent='Готово '+done+' из '+chosen.length+(left?' · ещё ≈ '+(left>=60?Math.ceil(left/60)+' мин':left+' с'):'');
    }
    async function processPhotos(){
     while(next<chosen.length&&!active.aborted){
      const index=next++,row=chosen[index];
-     const source=fast?row.preview:row.src;
+     const source=row.preview;
      let photo=row.cached?.source===source&&row.cached.photo.size<=budget?row.cached.photo:null;
      for(let attempt=0;!photo&&attempt<2;attempt++){
       active.throwIfAborted();
@@ -229,12 +257,14 @@ async function owner(frame){
     progress();
     await Promise.all(Array.from({length:Math.min(6,chosen.length)},processPhotos));
     if(active.aborted)return;
-    if(failed)throw Error('Готово '+done+' из '+chosen.length+'. Не загрузилось фото — '+failed+'. Нажми «Создать файл и код» ещё раз. Готовые фото сохранены до закрытия окна.');
+    if(failed)throw Error('Готово '+done+' из '+chosen.length+'. Не загрузилось фото — '+failed+'. Нажми «Продолжить», чтобы догрузить оставшиеся.');
     info.textContent='Шифруем подборку…';
-    const code=makeCode(),file=await seal(out,code);
+    const code=makeCode(),file=await standalone(await seal(out,code));
     if(!active.aborted)ready(file,code);
-   }catch(e){info.textContent=e.message;controls.forEach(el=>el.inert=false)}
-  };
+   }catch(e){info.textContent=e.message;retry.hidden=false}
+  }
+  retry.onclick=build;
+  await build();
  }catch{if(!signal.aborted)panel.querySelector('.center').textContent='Не удалось открыть каталог с фото. Проверь подключение и сохранение на GitHub.'}
 }
 const entry=document.createElement('button');
