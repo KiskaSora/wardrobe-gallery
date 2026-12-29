@@ -50,7 +50,7 @@ function installLogout(){
  const button=doc.createElement('button');button.id='kiss-logout';button.type='button';button.className='ghost';button.textContent='Выйти и забыть ключ';button.addEventListener('click',logout);
  section.append(heading);
  if(window.KissGuest){
-  const invite=doc.createElement('button');invite.type='button';invite.className='ghost';invite.textContent='Создать гостевую подборку';
+  const invite=doc.createElement('button');invite.type='button';invite.className='ghost';invite.textContent='Скачать весь гардероб для гостя';
   invite.onclick=()=>window.KissGuest.owner($('app'));
   section.append(invite);
  }
