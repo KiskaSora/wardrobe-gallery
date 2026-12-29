@@ -16,8 +16,8 @@ css.textContent=`#guestMode{font:16px Georgia;margin:14px auto 0;color:#744255}
 #invite input:focus{outline:2px solid #98566b}
 #invite .bar{display:flex;flex-wrap:wrap;gap:9px;align-items:center;padding:12px 20px}
 #invite .bar input{flex:1 1 180px}
-#invite .grid{overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:15px;padding:8px 20px 20px;align-content:start;flex:1;min-height:180px}
-#invite article{background:#fffaf7;border:1px solid #dec3bc;border-radius:14px;overflow:hidden;align-self:start}
+#invite .grid{overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:15px;padding:8px 20px 20px;align-content:start;grid-auto-rows:max-content;flex:1;min-height:180px}
+#invite article{background:#fffaf7;border:1px solid #dec3bc;border-radius:14px;overflow:hidden;align-self:start;min-width:0}
 #invite article:has(:checked){outline:3px solid #995d74}
 #invite article img{width:100%;height:245px;object-fit:contain;display:block;background:#eadbd6}
 #invite article label{cursor:pointer;margin:0;color:inherit;font-size:15px}
@@ -120,6 +120,7 @@ function gallery(rows,owner=false){
   get('count').textContent='Найдено '+count+' из '+rows.length;
   if(owner){
    const n=rows.filter(r=>r.selected).length;
+   get('choose').textContent=q?'Выбрать найденные':'Выбрать все';
    get('saveInvite').disabled=!n;get('info').textContent='Выбрано нарядов — '+n;
   }
  }
@@ -145,17 +146,22 @@ function guest(){
  };
 }
 
-async function photoCopy(src,signal){
+async function photoCopy(src,signal,budget){
  const response=await fetch(src,{signal});
  if(!response.ok)throw Error();
  const bitmap=await createImageBitmap(await response.blob());
  const canvas=document.createElement('canvas');
  try{
-  const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
+  let scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
+  for(let step=0;step<8;step++){
   canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
   const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
   ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
-  return await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error()),'image/jpeg',.88));
+  const result=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error()),'image/jpeg',step===0 ? .88 : .78));
+  if(result.size<=budget)return result;
+  scale*=Math.min(.85,Math.sqrt(budget/result.size));
+  }
+  throw Error('Фото слишком большое');
  }finally{bitmap.close();canvas.width=0}
 }
 function ready(file,code){
@@ -184,23 +190,47 @@ async function owner(frame){
    return {desc:String(i.desc||''),src:new URL(i.img,base).href,preview:new URL(safe(preview,'thumbs')?preview:i.img,base).href};
   });
   if(!rows.length)throw Error();
-  const active=screen('Подборка для гостя','<p class="note">Из сохранённого на GitHub попадут только выбранные фото и полные описания. Проверь текст перед отправкой.</p>'+bar+'<button id="choose">Выбрать найденные</button><button id="reset">Снять всё</button></div><section class="grid" id="cards"></section><footer><output id="info"></output><button id="saveInvite" class="primary">Создать файл и код</button></footer>');
+  const active=screen('Подборка для гостя','<p class="note">Из сохранённого на GitHub попадут только выбранные фото и полные описания. Для больших подборок включи «Быстро» — фото будут меньше.</p>'+bar+'<button id="choose">Выбрать все</button><button id="reset">Снять всё</button></div><section class="grid" id="cards"></section><footer><label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="quick" style="width:17px;height:17px;accent-color:#834d60" checked>Быстро · превью</label><output id="info"></output><button id="saveInvite" class="primary">Создать файл и код</button></footer>');
+  get('quick').checked=rows.length>=100;
   gallery(rows,true);
   get('saveInvite').onclick=async()=>{
    const chosen=rows.filter(r=>r.selected),out=[],info=get('info');
-   const controls=panel.querySelectorAll('.bar, .grid, #saveInvite');
+   const controls=panel.querySelectorAll('.bar, .grid, #saveInvite, #quick');
    controls.forEach(el=>el.inert=true);
-   let size=0;
-   try{
-    for(const row of chosen){
-     active.throwIfAborted();
-     info.textContent='Обработка фото '+(out.length+1)+' из '+chosen.length;
-     let photo;
-     try{photo=await photoCopy(row.src,active)}catch{throw Error('Не удалось загрузить фото № '+(out.length+1)+' из выбранных. Повтори попытку.')}
-     size+=photo.size;
-     if(size>limit)throw Error('Больше 80 МБ. Выбери меньше нарядов.');
-     out.push({desc:row.desc,photo});
+   const fast=get('quick').checked;
+   const metaSize=encode(JSON.stringify(chosen.map(r=>[r.desc,limit]))).length;
+   const budget=Math.floor((limit-metaSize-36)/chosen.length);
+   let next=0,done=0,failed=0;
+   const start=performance.now();
+   function progress(){
+    const elapsed=(performance.now()-start)/1000;
+    const left=done>=5?Math.ceil(elapsed*(chosen.length-done)/done):0;
+    info.textContent='Готово '+done+' из '+chosen.length+(left?' · ещё ≈ '+(left>=60?Math.ceil(left/60)+' мин':left+' с'):'');
+   }
+   async function processPhotos(){
+    while(next<chosen.length&&!active.aborted){
+     const index=next++,row=chosen[index];
+     const source=fast?row.preview:row.src;
+     let photo=row.cached?.source===source&&row.cached.photo.size<=budget?row.cached.photo:null;
+     for(let attempt=0;!photo&&attempt<2;attempt++){
+      active.throwIfAborted();
+      try{
+       const signal=AbortSignal.any([active,AbortSignal.timeout(30000)]);
+       photo=await photoCopy(attempt?row.src:source,signal,budget);
+      }catch{if(active.aborted)return}
+     }
+     if(!photo){failed++;continue}
+     row.cached={source,photo};
+     out[index]={desc:row.desc,photo};done++;progress();
     }
+   }
+   try{
+    if(budget<4096||chosen.length>2000)throw Error('Подборка слишком большая. Выбери меньше нарядов.');
+    progress();
+    await Promise.all(Array.from({length:Math.min(6,chosen.length)},processPhotos));
+    if(active.aborted)return;
+    if(failed)throw Error('Готово '+done+' из '+chosen.length+'. Не загрузилось фото — '+failed+'. Нажми «Создать файл и код» ещё раз. Готовые фото сохранены до закрытия окна.');
+    info.textContent='Шифруем подборку…';
     const code=makeCode(),file=await seal(out,code);
     if(!active.aborted)ready(file,code);
    }catch(e){info.textContent=e.message;controls.forEach(el=>el.inert=false)}
